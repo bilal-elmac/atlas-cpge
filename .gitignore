@@ -1,0 +1,8 @@
+# pages téléchargées, transcriptions et adresse du guichet : jamais dans le dépôt (public)
+lots/
+rendus/
+.guichet
+__pycache__/
+*.pdf
+*.png
+.env
