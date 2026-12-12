@@ -3,8 +3,8 @@
 Deux genres de paquets : LECTURE (transcrire des pages) et VÉRIFICATION (comparer à l'image une transcription déjà faite et la corriger sur place).
 
 Commandes :
-  python file.py guichet ADRESSE LECTEUR   enregistre une fois l'adresse du guichet (donnée en tête du message de lancement) et le nom
-                                           du lecteur, dans .guichet (jamais dans git), puis vérifie que le guichet répond
+  python file.py guichet ADRESSE           enregistre une fois l'adresse du guichet (donnée en tête du message de lancement), dans .guichet
+                                           (jamais dans git), tire un nom de session au hasard, puis vérifie que le guichet répond
   python file.py prendre [N]               prend jusqu'à N paquets (4 par défaut) ; le serveur choisit lesquels
   python file.py manque ID                 les tranches d'un paquet qui n'ont pas encore de transcription
   python file.py rendre [--tout]           rend les paquets dont toutes les pages sont transcrites (--tout : aussi les incomplets)
@@ -15,7 +15,7 @@ Commandes :
 
 Codes de sortie : 0 fait ; 10 file vide (fin du travail) ; 11 rien de prêt pour l'instant ; 2 adresse refusée (404) ; 3 serveur muet ;
 4 images impossibles ; 5 guichet pas encore enregistré ; 1 autre erreur. L'adresse du guichet n'est jamais affichée."""
-import json, os, re, shutil, sys, time, urllib.error, urllib.parse, urllib.request
+import json, os, re, secrets, shutil, sys, time, urllib.error, urllib.parse, urllib.request
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 LOTS, RENDUS = os.path.join(ICI, "lots"), os.path.join(ICI, "rendus")
@@ -42,7 +42,7 @@ def guichet():
             return g
     except (OSError, ValueError):
         pass
-    fin(5, "PAS DE GUICHET : lance d'abord « python file.py guichet ADRESSE LECTEUR » avec l'adresse donnée en tête du message.")
+    fin(5, "PAS DE GUICHET : lance d'abord « python file.py guichet ADRESSE » avec l'adresse donnée en tête du message.")
 
 
 def appel(methode, route, corps=None, brut=False, timeout=120, q=None):
@@ -80,13 +80,17 @@ def refusee(code):
         fin(2, "ADRESSE REFUSÉE (404) : l'adresse du guichet n'est pas (ou plus) la bonne.")
 
 
-def cmd_guichet(adresse, lecteur):
+def cmd_guichet(adresse, lecteur=None):
     adresse = adresse.strip().rstrip("/")
     if not re.match(r"^https?://[^/\s]+/lecture/[A-Za-z0-9_-]{16,200}$", adresse):
         fin(1, "adresse du guichet mal formée : recopie la ligne « Guichet : » du message, sans rien y changer.")
-    lecteur = re.sub(r"[^\w.-]", "", lecteur)[:30]
-    if not lecteur:
-        fin(1, "nom du lecteur vide")
+    lecteur = re.sub(r"[^\w.-]", "", lecteur or "")[:30]
+    if not lecteur:                                                   # le nom de la session : gardé s'il existe déjà, sinon tiré au hasard (il ne sert qu'aux comptes)
+        try:
+            lecteur = re.sub(r"[^\w.-]", "", json.load(open(GUICHET, encoding="utf-8")).get("lecteur") or "")[:30]
+        except (OSError, ValueError, AttributeError):
+            lecteur = ""
+        lecteur = lecteur or "s-" + secrets.token_hex(3)
     fd = os.open(GUICHET, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump({"adresse": adresse, "lecteur": lecteur}, f)
@@ -98,7 +102,7 @@ def cmd_guichet(adresse, lecteur):
     refusee(code)
     if code != 200:
         fin(1, "guichet : réponse inattendue (%s)" % code)
-    print("GUICHET OK : lecteur %s ; %s pages lues, %s vérifiées sur %s" % (lecteur, e.get("pages_lues", e.get("pages_relues", 0)), e.get("pages_relues", 0), (e.get("plan") or {}).get("pages", 0)))
+    print("GUICHET OK : session %s ; %s pages lues, %s vérifiées sur %s" % (lecteur, e.get("pages_lues", e.get("pages_relues", 0)), e.get("pages_relues", 0), (e.get("plan") or {}).get("pages", 0)))
 
 
 def en_cours():
@@ -186,6 +190,8 @@ def prendre(n):
     if not L and not deja:
         if r.get("vide"):
             fin(10, "FILE VIDE : plus rien à lire.")
+        if r.get("pause"):
+            fin(11, "FILE EN PAUSE (décision du propriétaire) : réessayer dans 5 minutes.")
         fin(11, "RIEN DE PRÊT pour l'instant : réessayer dans 5 minutes.")
 
 
@@ -308,14 +314,14 @@ def etat():
     print("Pages lues : %s ; vérifiées : %s sur %s (%s corrigées par la vérification) ; %s pages vérifiées/h ; paquets prêts : %s" %
           (e.get("pages_lues", e.get("pages_relues", 0)), e.get("pages_relues", 0), (e.get("plan") or {}).get("pages", 0), v.get("corrigees", 0), e.get("par_heure", 0), e.get("prets_maintenant", 0)))
     print("Paquets refusés en entier : %s ; en partie : %s" % (Lo.get("refuses", 0), Lo.get("partiels", 0)))
-    print("Ce lecteur (%s) : %s paquets contrôlés, %s pages acceptées, %s pages refusées%s" % (e.get("lecteur"), m.get("lots", 0), m.get("pages", 0), m.get("refusees", 0),
+    print("Cette session (%s) : %s paquets contrôlés, %s pages acceptées, %s pages refusées%s" % (e.get("lecteur"), m.get("lots", 0), m.get("pages", 0), m.get("refusees", 0),
           (" (" + ", ".join("%s %d" % kv for kv in (m.get("motifs") or {}).items()) + ")") if m.get("motifs") else ""))
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[:1] == ["guichet"] and len(a) == 3:
-        cmd_guichet(a[1], a[2])
+    if a[:1] == ["guichet"] and len(a) in (2, 3):
+        cmd_guichet(a[1], a[2] if len(a) == 3 else None)
     elif a[:1] == ["prendre"]:
         prendre(max(1, min(8, int(a[1]) if len(a) > 1 and a[1].isdigit() else 4)))
     elif a[:1] == ["manque"] and len(a) == 2:
@@ -333,4 +339,4 @@ if __name__ == "__main__":
     elif a[:1] == ["etat"]:
         etat()
     else:
-        fin(1, "usage : python file.py guichet ADRESSE LECTEUR | prendre [N] | manque ID | rendre [--tout] | images ID [DE A] | laisser ID | etat")
+        fin(1, "usage : python file.py guichet ADRESSE | prendre [N] | manque ID | rendre [--tout] | images ID [DE A] | laisser ID | etat")
