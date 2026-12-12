@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""La file de relecture, côté lecteur : prendre des paquets, rendre les transcriptions. Bibliothèque standard seulement.
-Deux genres de paquets : LECTURE (transcrire des pages) et VÉRIFICATION (comparer à l'image une transcription déjà faite et la corriger sur place).
+"""La file de relecture, côté lecteur : prendre des paquets, rendre les transcriptions et les fiches des documents. Bibliothèque standard seulement.
+Une seule passe : la LECTURE (transcrire des pages, les recomparer à l'image, remplir la fiche des documents qui commencent dans la tranche).
+Le serveur peut aussi donner, rarement, une VÉRIFICATION (comparer à l'image une transcription déjà faite et la corriger sur place).
 
 Commandes :
   python file.py guichet ADRESSE           enregistre une fois l'adresse du guichet (donnée en tête du message de lancement), dans .guichet
@@ -23,7 +24,9 @@ ENVOYES, PERDUS = os.path.join(RENDUS, "envoyes"), os.path.join(RENDUS, "perdus"
 GUICHET = os.path.join(ICI, ".guichet")
 ESSAIS = 3
 ATTENTE = float(os.environ.get("ATLAS_ATTENTE_S") or 60)          # entre deux essais quand le serveur ne répond pas
-TRANCHE = 15                                                      # au plus 15 pages par sous-agent : son contexte reste loin du plein
+TRANCHE = 10                                                      # au plus 10 pages par sous-agent : il lit, puis recompare chaque page à son image
+VERSION = 3                                                       # 3 : lecture en une passe, fiches des documents (le guichet ne sert plus les versions d'avant)
+FICHE_RE = re.compile(r"^[ \t`]*DOC[ \t]+(\d+)[ \t]*\|", re.I)
 TRANCHE_VERIF = 10                                                # une vérification regarde chaque page de plus près : au plus 10 pages
 JOURNAL_RE = re.compile(r"^\s*page\s+(\d+)\s*:", re.M | re.I)
 ID_RE = re.compile(r"^[a-z0-9-]{6,64}$")
@@ -130,14 +133,23 @@ def tranches_de(n, pages, taille=TRANCHE):
     return sorted({k for k, (a, b) in enumerate(tranches(n, taille), 1) for i in pages if a <= i <= b})
 
 
+def debuts(x, a, b):
+    """Les pages de la tranche a..b qui sont la page 1 de leur document : chacune attend une fiche (pas en vérification ni en contrôle)."""
+    if x.get("verif") or x.get("controle"):
+        return []
+    return [p["n"] for p in x["pages"][a - 1:b] if p.get("debut")]
+
+
 def ligne(lid):
     """LOT <id> modele=… pages=… puis une ligne TRANCHE par sous-agent à lancer."""
     x = json.load(open(os.path.join(LOTS, lid, "lot.json"), encoding="utf-8"))
     n = len(x["pages"]); v = bool(x.get("verif"))
     L = ["LOT %s genre=%s modele=%s pages=%d documents=%d pdf=lots/%s/lot.pdf" % (lid, "verification" if v else "lecture", x["modele"], n, len(x.get("documents") or []), lid)]
     for k, (a, b) in enumerate(tranches(n, taille_de(x)), 1):
-        L.append("  TRANCHE %s %d genre=%s pages=%d-%d modele=%s texte=lots/%s/texte-%d.md sortie=rendus/%s/tranche-%d.md%s" %
-                 (lid, k, "verification" if v else "lecture", a, b, x["modele"], lid, k, lid, k, (" journal=rendus/%s/verifie-%d.txt" % (lid, k)) if v else ""))
+        D = debuts(x, a, b)
+        L.append("  TRANCHE %s %d genre=%s pages=%d-%d modele=%s texte=lots/%s/texte-%d.md sortie=rendus/%s/tranche-%d.md%s%s" %
+                 (lid, k, "verification" if v else "lecture", a, b, x["modele"], lid, k, lid, k, (" journal=rendus/%s/verifie-%d.txt" % (lid, k)) if v else "",
+                  (" fiches=rendus/%s/fiches-%d.txt documents=%s" % (lid, k, ",".join(map(str, D)))) if D else ""))
     return "\n".join(L)
 
 
@@ -147,7 +159,9 @@ def texte_md(x, a, b):
     for p in x["pages"][a - 1:b]:
         etat = {"pdf": "texte extrait du PDF", "ocr": "reconnaissance de caractères, peu fiable"}.get(p.get("source"), "aucun texte extrait")
         d = docs.get(p["n"])
-        tete = " [NOUVEAU DOCUMENT : « %s », à partir de sa page %d]" % (d.get("titre") or "", d.get("de") or 1) if d else ""
+        tete = " [NOUVEAU DOCUMENT : « %s », fichier « %s », à partir de sa page %d]" % (d.get("titre") or "", d.get("chemin") or "", d.get("de") or 1) if d else ""
+        if p.get("debut") and not x.get("verif") and not x.get("controle"):
+            tete += " [FICHE À ÉCRIRE : DOC %d]" % p["n"]
         L.append("\n=== page %d ===%s [%s]\n%s" % (p["n"], tete, etat, (p.get("texte") or "").strip()))
     return "\n".join(L) + "\n"
 
@@ -160,7 +174,7 @@ def prendre(n):
     a_prendre = n - len(deja)
     if a_prendre <= 0:
         return
-    code, r = appel("GET", "/prendre", q={"n": a_prendre, "v": 2})    # v=2 : ce programme sait traiter les paquets de vérification
+    code, r = appel("GET", "/prendre", q={"n": a_prendre, "v": VERSION})
     refusee(code)
     if code != 200:
         fin(1, "prendre : refus du serveur (%s) %s" % (code, (r or {}).get("erreur", "")))
@@ -213,6 +227,19 @@ def assemble(lid):
             T.append(open(p, encoding="utf-8").read().strip())
     t = "\n\n".join(T) + "\n"
     vues = {int(m) for m in SEC.findall(t)}
+    F = {}
+    for k, (a, b) in enumerate(tranches(n, taille_de(x)), 1):        # les fiches des documents : une ligne « DOC n | … » par document, gardée si n est bien un début
+        D = set(debuts(x, a, b))
+        try:
+            lignes = open(os.path.join(RENDUS, lid, "fiches-%d.txt" % k), encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            continue
+        for l in lignes:
+            m = FICHE_RE.match(l)
+            if m and int(m.group(1)) in D:
+                F[int(m.group(1))] = l.strip().strip("`").strip()
+    if F and t.strip():
+        t += "\n=== fiches ===\n" + "".join(F[i] + "\n" for i in sorted(F))
     return x, t, [i for i in range(1, n + 1) if i not in vues]
 
 

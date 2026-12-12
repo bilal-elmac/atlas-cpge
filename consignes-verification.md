@@ -13,7 +13,7 @@ Outils : `Read`, `Edit`, `Write` (seulement pour le journal de l'étape 4) et `B
 
 ## 2. Comparer, ligne par ligne
 
-Pour chaque page, parcours l'image de haut en bas et retrouve chaque ligne dans la transcription. La transcription doit suivre les règles du fichier `consignes.md` (section 2), que tu lis aussi. Regarde en particulier, parce que ce sont les erreurs mesurées chez les premiers lecteurs :
+Pour chaque page, parcours l'image de haut en bas et retrouve chaque ligne dans la transcription. La transcription doit suivre les règles du fichier `consignes.md` (section 2), que tu lis aussi (ses sections 4, 5 et 7 ne te concernent pas). Regarde en particulier, parce que ce sont les erreurs mesurées chez les premiers lecteurs :
 
 - **Formules** : chaque indice, exposant, prime, barre, chapeau, flèche, transposée ; les signes + et − ; le sens des inégalités ; les bornes des sommes et des intégrales ; le numérateur et le dénominateur ; les parenthèses ; majuscule ou minuscule (`Q_C` n'est pas `Q_c`) ; lettre grecque ou latine. Un signe perdu dans une formule est l'erreur la plus grave.
 - **Nombres** : chaque chiffre, la virgule, la puissance de dix, l'unité.

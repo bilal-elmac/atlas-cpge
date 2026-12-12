@@ -1,6 +1,6 @@
 # atlas-cpge : les lecteurs d'ATLAS
 
-Des sessions Claude Code (sur le web, avec ton abonnement) relisent les pages d'ATLAS : chaque page est lue sur son image par un sous-agent Opus, avec les formules en LaTeX, puis comparée de nouveau à son image par un second sous-agent Opus qui corrige ce qui diffère. Le serveur ATLAS contrôle chaque rendu ; un document n'entre dans la base que quand toutes ses pages sont vérifiées. Aucune clé d'API n'est utilisée : tout passe par les sous-agents des sessions.
+Des sessions Claude Code (sur le web, avec ton abonnement) relisent les pages d'ATLAS en une seule passe : chaque page est lue sur son image par un sous-agent Opus, avec les formules en LaTeX ; le même sous-agent la recompare ensuite à l'image, point par point, corrige, et remplit la fiche du document (matière, chapitres, genre, niveau, titre). Le serveur ATLAS contrôle chaque rendu ; un document entre dans la base quand toutes ses pages sont acceptées. Une page tirée au hasard est relue à part pour mesurer la fidélité. Aucune clé d'API n'est utilisée : tout passe par les sous-agents des sessions.
 
 ## Une fois par compte, dans Claude Code sur le web
 
