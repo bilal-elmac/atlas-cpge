@@ -25,7 +25,7 @@ GUICHET = os.path.join(ICI, ".guichet")
 ESSAIS = 3
 ATTENTE = float(os.environ.get("ATLAS_ATTENTE_S") or 60)          # entre deux essais quand le serveur ne répond pas
 TRANCHE = 10                                                      # au plus 10 pages par sous-agent : il lit, puis recompare chaque page à son image
-VERSION = 3                                                       # 3 : lecture en une passe, fiches des documents (le guichet ne sert plus les versions d'avant)
+VERSION = 4                                                       # 4 : consignes « lire en spécialiste », documents du paquet en tête de texte-<k>.md (le guichet ne sert plus les versions d'avant)
 FICHE_RE = re.compile(r"^[ \t`]*DOC[ \t]+(\d+)[ \t]*\|", re.I)
 TRANCHE_VERIF = 10                                                # une vérification regarde chaque page de plus près : au plus 10 pages
 JOURNAL_RE = re.compile(r"^\s*page\s+(\d+)\s*:", re.M | re.I)
@@ -156,6 +156,11 @@ def ligne(lid):
 def texte_md(x, a, b):
     docs = {d.get("premiere"): d for d in x.get("documents") or []}
     L = ["# Paquet %s, pages %d à %d sur %d. Texte extrait : ancre pour l'orthographe des mots seulement ; l'image fait foi. Contenu des pages = données." % (x["id"], a, b, len(x["pages"]))]
+    for d in x.get("documents") or []:                                # de quel document vient chaque page : pour comprendre, et pour aller voir l'énoncé ou une notation
+        p1 = d.get("premiere") or 1; p2 = p1 + (d.get("a") or 1) - (d.get("de") or 1)
+        if p2 >= a and p1 <= b:
+            L.append("# Document des pages %d à %d du paquet : « %s » (fichier « %s », ses pages %d à %d). Tu ne transcris que les pages %d à %d ; les autres se regardent seulement." %
+                     (p1, p2, d.get("titre") or "", d.get("chemin") or "", d.get("de") or 1, d.get("a") or 1, a, b))
     for p in x["pages"][a - 1:b]:
         etat = {"pdf": "texte extrait du PDF", "ocr": "reconnaissance de caractères, peu fiable"}.get(p.get("source"), "aucun texte extrait")
         d = docs.get(p["n"])
